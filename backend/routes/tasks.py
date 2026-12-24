@@ -1,6 +1,7 @@
 from flask import Blueprint, request, jsonify
 from flask_login import login_required, current_user
 from database import get_db
+from request_data import json_body
 from datetime import datetime
 
 tasks_bp = Blueprint("tasks", __name__, url_prefix="/api/tasks")
@@ -50,13 +51,13 @@ def list_tasks():
 @tasks_bp.route("", methods=["POST"])
 @login_required
 def create_task():
-    data = request.get_json(silent=True) or {}
-    title = (data.get("title") or "").strip()
+    data = json_body()
+    title = str(data.get("title") or "").strip()
     if not title:
         return jsonify({"error": "title is required"}), 400
 
     db = get_db()
-    now = datetime.utcnow().isoformat()
+    now = datetime.now().isoformat()
     cur = db.execute(
         """INSERT INTO tasks (user_id, title, description, status, priority, category, due_date, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
@@ -64,8 +65,8 @@ def create_task():
             current_user.id,
             title,
             data.get("description"),
-            data.get("status", "pending"),
-            data.get("priority", "medium"),
+            data.get("status") or "pending",
+            data.get("priority") or "medium",
             data.get("category"),
             data.get("due_date"),
             now,
@@ -99,12 +100,12 @@ def update_task(task_id):
     if not row:
         return jsonify({"error": "Task not found"}), 404
 
-    data = request.get_json(silent=True) or {}
-    now = datetime.utcnow().isoformat()
+    data = json_body()
+    now = datetime.now().isoformat()
 
     # Track completion timestamp
     completed_at = row["completed_at"]
-    new_status = data.get("status", row["status"])
+    new_status = data.get("status") or row["status"]
     if new_status == "completed" and row["status"] != "completed":
         completed_at = now
     elif new_status != "completed":
@@ -117,7 +118,7 @@ def update_task(task_id):
             data.get("title", row["title"]),
             data.get("description", row["description"]),
             new_status,
-            data.get("priority", row["priority"]),
+            data.get("priority") or row["priority"],
             data.get("category", row["category"]),
             data.get("due_date", row["due_date"]),
             completed_at,

@@ -42,6 +42,13 @@ npm run dev              # starts on http://localhost:5173
 
 Open **http://localhost:5173** and register your accounts.
 
+### 3. Tests
+
+```bash
+cd backend
+python -m pytest         # 21 tests, each on its own temporary database
+```
+
 ---
 
 ## Environment Variables (`backend/.env`)
@@ -51,7 +58,9 @@ Open **http://localhost:5173** and register your accounts.
 | `SECRET_KEY` | Flask session secret — **change this!** | dev-secret |
 | `DATABASE_PATH` | Path to SQLite file | `../data/tracker.db` |
 | `FRONTEND_URL` | CORS allowed origin | `http://localhost:5173` |
-| `FLASK_ENV` | `development` or `production` | `development` |
+| `FLASK_ENV` | `development` or `production`. Production refuses to start without a `SECRET_KEY` | `development` |
+| `FLASK_DEBUG` | `1` shows detailed errors. Never use it on a public server | `0` |
+| `HOST` | `127.0.0.1` for this computer only, `0.0.0.0` on a server | `127.0.0.1` |
 
 ---
 
@@ -65,7 +74,7 @@ Open **http://localhost:5173** and register your accounts.
    - Mount a **persistent disk** at `/data`
    - Set `DATABASE_PATH=/data/tracker.db`
    - Set `FRONTEND_URL=https://your-frontend-url.com`
-   - Set a strong `SECRET_KEY`
+   - Set a strong `SECRET_KEY`, `FLASK_ENV=production` and `HOST=0.0.0.0`
 
 2. **Frontend** (Static site):
    - Set root to `frontend/`
@@ -122,21 +131,15 @@ cp data/tracker.db backup_tracker.db
 - All passwords hashed with bcrypt (12 rounds)
 - Session cookie: `HttpOnly`, `SameSite=Lax`, `Secure` in production
 - Every data endpoint enforces `WHERE user_id = current_user.id`
-- All SQL uses parameterized queries (no f-strings)
-- Auth endpoints rate-limited to 10 requests/minute
+- User values always go into SQL as parameters. The CSV import builds column names from a fixed list, never from the file
+- Sign-in and sign-up are limited to 10 requests a minute per address
 - SQLite file should **not** be inside the web server's document root
 
 ---
 
-## Phase Status
+## Known limits
 
-| Phase | Feature | Status |
-|-------|---------|--------|
-| 1 | Auth, DB schema, Tasks API, Dashboard | ✅ Done |
-| 2 | Tasks page, React scaffold | ✅ Done |
-| 3 | FullCalendar integration | ✅ Done |
-| 4 | Goals + Habits pages | ✅ Done |
-| 5 | Analytics (heatmap, charts) | ✅ Done |
-| 6 | Calculator, CSV import/export UI | ✅ Done |
-| 7 | PWA manifest, service worker, icons | ✅ Done |
-| 8 | README, deployment docs | ✅ Done |
+- All-day events end the day before their end date, because the calendar treats that date as "until".
+- "Today" on the dashboard uses the server's date. That is right on your own computer, but can be hours off on a server in another country.
+- Request limits are kept in memory, so they reset when the server restarts.
+- The deployment steps above have not been tried yet.

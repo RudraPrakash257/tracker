@@ -29,8 +29,8 @@ function StandardCalc() {
       if (op === '+') result = prev + cur
       if (op === '−') result = prev - cur
       if (op === '×') result = prev * cur
-      if (op === '÷') result = cur !== 0 ? prev / cur : 'Error'
-      setDisplay(String(parseFloat(result.toFixed(10))))
+      if (op === '÷') result = prev / cur
+      setDisplay(Number.isFinite(result) ? String(parseFloat(result.toFixed(10))) : 'Error')
       setPrev(null); setOp(null); setReset(true)
       return
     }
@@ -108,7 +108,8 @@ function DurationCalc() {
     setResult(fmt(fromSec(r)))
   }
 
-  const TimeInput = ({ val, onChange, label }) => (
+  // A function call, not a component: a component defined here would lose focus on every key press.
+  const timeInput = ({ val, onChange, label }) => (
     <div>
       <label className="label">{label}</label>
       <div className="flex items-center gap-1">
@@ -125,7 +126,7 @@ function DurationCalc() {
 
   return (
     <div className="space-y-4">
-      <TimeInput val={a} onChange={setA} label="Duration A" />
+      {timeInput({ val: a, onChange: setA, label: 'Duration A' })}
       <div className="flex gap-2">
         {['add', 'subtract'].map((m) => (
           <button key={m} onClick={() => setMode(m)}
@@ -135,7 +136,7 @@ function DurationCalc() {
           </button>
         ))}
       </div>
-      <TimeInput val={b} onChange={setB} label="Duration B" />
+      {timeInput({ val: b, onChange: setB, label: 'Duration B' })}
       <Button className="w-full justify-center" onClick={calc}>Calculate</Button>
       {result && (
         <div className="bg-indigo-500/10 border border-indigo-500/20 rounded-xl px-4 py-3 text-center animate-fade-in">

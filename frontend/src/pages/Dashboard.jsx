@@ -1,6 +1,7 @@
 import { useAuth } from '../context/AuthContext'
 import { useAnalytics } from '../hooks/useAnalytics'
 import { useTasks } from '../hooks/useTasks'
+import { localDate } from '../utils'
 import { Card } from '../components/ui/Card'
 import { Badge } from '../components/ui/Badge'
 import { CheckCircle2, Target, Calendar, Flame, TrendingUp, Clock } from 'lucide-react'
@@ -44,7 +45,7 @@ export default function Dashboard() {
   const { tasks } = useTasks()
 
   const todayTasks = tasks.filter((t) => {
-    const today = new Date().toISOString().split('T')[0]
+    const today = localDate()
     return t.due_date === today || (!t.due_date && t.created_at?.startsWith(today))
   }).slice(0, 5)
 
@@ -92,7 +93,7 @@ export default function Dashboard() {
           icon={Flame}
           label="Habit Streaks"
           value={summary?.total_habit_streak ?? 0}
-          sub="total days"
+          sub="across all habits"
           color="orange"
         />
       </div>

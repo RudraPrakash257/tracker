@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import api from '../api/client'
+import { localDate } from '../utils'
 import { Card } from '../components/ui/Card'
 import { Button } from '../components/ui/Button'
 import { Modal } from '../components/ui/Modal'
@@ -93,7 +94,7 @@ function HabitCalendar({ logs, color }) {
   const days = Array.from({ length: 30 }, (_, i) => {
     const d = new Date(today)
     d.setDate(today.getDate() - (29 - i))
-    return d.toISOString().split('T')[0]
+    return localDate(d)
   })
 
   return (
@@ -130,8 +131,8 @@ export default function Habits() {
       const r = await api.post('/habits', data)
       setHabits((h) => [...h, r.data])
     } else {
-      const r = await api.put(`/habits/${modal.id}`, data)
-      setHabits((h) => h.map((x) => (x.id === modal.id ? { ...x, ...r.data } : x)))
+      await api.put(`/habits/${modal.id}`, data)
+      await load()
     }
     setModal(null)
   }
@@ -142,20 +143,10 @@ export default function Habits() {
   }
 
   const handleToggleToday = async (habit) => {
-    const today = new Date().toISOString().split('T')[0]
-    if (habit.completed_today) {
-      await api.delete(`/habits/${habit.id}/log/${today}`)
-      setHabits((h) => h.map((x) => x.id === habit.id
-        ? { ...x, completed_today: false, streak: Math.max(0, x.streak - 1),
-            recent_logs: x.recent_logs.filter((d) => d !== today) }
-        : x))
-    } else {
-      await api.post(`/habits/${habit.id}/log`, { date: today })
-      setHabits((h) => h.map((x) => x.id === habit.id
-        ? { ...x, completed_today: true, streak: x.streak + 1,
-            recent_logs: [today, ...x.recent_logs] }
-        : x))
-    }
+    const today = localDate()
+    if (habit.completed_today) await api.delete(`/habits/${habit.id}/log/${today}`)
+    else await api.post(`/habits/${habit.id}/log`, { date: today })
+    await load()
   }
 
   return (

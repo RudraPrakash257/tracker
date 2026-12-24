@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useTasks } from '../hooks/useTasks'
+import { localDate } from '../utils'
 import { Card } from '../components/ui/Card'
 import { Button } from '../components/ui/Button'
 import { Modal } from '../components/ui/Modal'
@@ -91,8 +92,7 @@ export default function Tasks() {
 
   const handleDelete = async (id) => {
     setDeleting(id)
-    await remove(id)
-    setDeleting(null)
+    try { await remove(id) } finally { setDeleting(null) }
   }
 
   const categories = [...new Set(tasks.map((t) => t.category).filter(Boolean))]
@@ -178,7 +178,7 @@ export default function Tasks() {
                   )}
                   {task.due_date && (
                     <span className={`text-xs ${
-                      new Date(task.due_date) < new Date() && task.status !== 'completed'
+                      task.due_date < localDate() && task.status !== 'completed'
                         ? 'text-red-400' : 'text-muted'
                     }`}>
                       Due {task.due_date}

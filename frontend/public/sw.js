@@ -1,4 +1,4 @@
-const CACHE = 'tracker-v1'
+const CACHE = 'tracker-v2'
 const ASSETS = ['/', '/index.html']
 
 self.addEventListener('install', (e) => {
@@ -23,8 +23,13 @@ self.addEventListener('fetch', (e) => {
     )
     return
   }
-  // Cache-first for static assets
+  if (e.request.method !== 'GET' || !e.request.url.startsWith(self.location.origin)) return
+  // Network-first, so a new version shows up at once; the saved copy is for offline use
   e.respondWith(
-    caches.match(e.request).then((cached) => cached ?? fetch(e.request))
+    fetch(e.request).then((res) => {
+      const copy = res.clone()
+      if (res.ok) caches.open(CACHE).then((c) => c.put(e.request, copy))
+      return res
+    }).catch(async () => (await caches.match(e.request)) ?? (await caches.match('/')) ?? Response.error())
   )
 })

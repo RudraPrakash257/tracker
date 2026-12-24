@@ -1,4 +1,5 @@
 import { useAnalytics } from '../hooks/useAnalytics'
+import { localDate } from '../utils'
 import { Card } from '../components/ui/Card'
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
@@ -23,7 +24,7 @@ function Heatmap({ data }) {
     for (let d = 0; d < 7; d++) {
       const date = new Date(start)
       date.setDate(start.getDate() + w * 7 + d)
-      const key = date.toISOString().split('T')[0]
+      const key = localDate(date)
       week.push({ date: key, count: map[key] ?? 0 })
     }
     weeks.push(week)
@@ -132,7 +133,7 @@ export default function Analytics() {
         <StatCard icon={Target} label="Active Goals" value={summary?.active_goals ?? 0}
           sub="in progress" iconClass="bg-violet-500/10 text-violet-400" />
         <StatCard icon={Activity} label="Habit Streak" value={summary?.total_habit_streak ?? 0}
-          sub="combined days" iconClass="bg-orange-500/10 text-orange-400" />
+          sub="across all habits" iconClass="bg-orange-500/10 text-orange-400" />
       </div>
 
       {/* Weekly bar chart */}

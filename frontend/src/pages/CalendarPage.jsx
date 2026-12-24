@@ -14,15 +14,33 @@ const COLOR_OPTIONS = [
   '#f97316', '#eab308', '#22c55e', '#06b6d4',
 ]
 
+// The calendar gives "2026-10-20T09:00:00+05:30"; the form fields and the API use "2026-10-20T09:00".
+const toField = (value, allDay) => value.slice(0, allDay ? 10 : 16)
+
+const toCalendarEvent = (ev) => ({
+  id: String(ev.id),
+  title: ev.title,
+  start: ev.start_time,
+  end: ev.end_time,
+  allDay: ev.all_day,
+  backgroundColor: ev.color,
+  borderColor: ev.color,
+  extendedProps: ev,
+})
+
 function EventForm({ initial = {}, onSave, onClose }) {
   const [form, setForm] = useState({
-    title: '', description: '', start_time: '', end_time: '',
+    title: '', start_time: '', end_time: '',
     all_day: false, color: '#6366f1', ...initial,
+    description: initial.description ?? '',
   })
   const [saving, setSaving] = useState(false)
-  const set = (k) => (e) => {
-    const val = e.target.type === 'checkbox' ? e.target.checked : e.target.value
-    setForm((f) => ({ ...f, [k]: val }))
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
+
+  const setAllDay = (e) => {
+    const allDay = e.target.checked
+    const convert = (value) => value && (allDay ? value.slice(0, 10) : `${value}T09:00`)
+    setForm((f) => ({ ...f, all_day: allDay, start_time: convert(f.start_time), end_time: convert(f.end_time) }))
   }
 
   const submit = async (e) => {
@@ -54,7 +72,7 @@ function EventForm({ initial = {}, onSave, onClose }) {
         </div>
       </div>
       <div className="flex items-center gap-2">
-        <input type="checkbox" id="all_day" checked={form.all_day} onChange={set('all_day')}
+        <input type="checkbox" id="all_day" checked={form.all_day} onChange={setAllDay}
           className="w-4 h-4 accent-indigo-500 rounded" />
         <label htmlFor="all_day" className="text-sm">All-day event</label>
       </div>
@@ -79,7 +97,7 @@ function EventForm({ initial = {}, onSave, onClose }) {
 export default function CalendarPage() {
   const calRef = useRef(null)
   const [events, setEvents] = useState([])
-  const [modal, setModal] = useState(null) // null | 'create' | event object
+  const [modal, setModal] = useState(null) // null | 'create' | 'detail' | 'edit'
   const [selected, setSelected] = useState(null) // event for detail/delete
   const [createDefaults, setCreateDefaults] = useState({})
 
@@ -87,25 +105,14 @@ export default function CalendarPage() {
   const handleDatesSet = useCallback(async ({ startStr, endStr }) => {
     try {
       const r = await api.get('/events', { params: { start: startStr, end: endStr } })
-      setEvents(
-        r.data.map((ev) => ({
-          id: String(ev.id),
-          title: ev.title,
-          start: ev.start_time,
-          end: ev.end_time,
-          allDay: ev.all_day,
-          backgroundColor: ev.color,
-          borderColor: ev.color,
-          extendedProps: ev,
-        }))
-      )
+      setEvents(r.data.map(toCalendarEvent))
     } catch (_) {}
   }, [])
 
   const handleDateClick = (info) => {
     setCreateDefaults({
-      start_time: info.dateStr,
-      end_time: info.dateStr,
+      start_time: toField(info.dateStr, info.allDay),
+      end_time: toField(info.dateStr, info.allDay),
       all_day: info.allDay,
     })
     setModal('create')
@@ -113,8 +120,8 @@ export default function CalendarPage() {
 
   const handleSelect = (info) => {
     setCreateDefaults({
-      start_time: info.allDay ? info.startStr : info.startStr.replace('Z', ''),
-      end_time: info.allDay ? info.endStr : info.endStr.replace('Z', ''),
+      start_time: toField(info.startStr, info.allDay),
+      end_time: toField(info.endStr, info.allDay),
       all_day: info.allDay,
     })
     setModal('create')
@@ -127,11 +134,13 @@ export default function CalendarPage() {
 
   const handleEventDrop = async (info) => {
     try {
-      await api.put(`/events/${info.event.id}`, {
-        start_time: info.event.startStr,
-        end_time: info.event.endStr || info.event.startStr,
-        all_day: info.event.allDay ? 1 : 0,
+      const { id, startStr, endStr, allDay } = info.event
+      const r = await api.put(`/events/${id}`, {
+        start_time: toField(startStr, allDay),
+        end_time: toField(endStr || startStr, allDay),
+        all_day: allDay,
       })
+      setEvents((prev) => prev.map((e) => (e.id === id ? toCalendarEvent(r.data) : e)))
     } catch (_) { info.revert() }
   }
 
@@ -139,21 +148,10 @@ export default function CalendarPage() {
     try {
       if (modal === 'create') {
         const r = await api.post('/events', data)
-        const ev = r.data
-        setEvents((prev) => [...prev, {
-          id: String(ev.id), title: ev.title,
-          start: ev.start_time, end: ev.end_time,
-          allDay: ev.all_day, backgroundColor: ev.color, borderColor: ev.color,
-          extendedProps: ev,
-        }])
+        setEvents((prev) => [...prev, toCalendarEvent(r.data)])
       } else {
-        const id = selected.id
-        const r = await api.put(`/events/${id}`, data)
-        const ev = r.data
-        setEvents((prev) => prev.map((e) => e.id === String(id) ? {
-          ...e, title: ev.title, start: ev.start_time, end: ev.end_time,
-          backgroundColor: ev.color, borderColor: ev.color, extendedProps: ev,
-        } : e))
+        const r = await api.put(`/events/${selected.id}`, data)
+        setEvents((prev) => prev.map((e) => (e.id === selected.id ? toCalendarEvent(r.data) : e)))
       }
       setModal(null)
     } catch (_) {}
@@ -228,12 +226,15 @@ export default function CalendarPage() {
 
       {/* Create / Edit modal */}
       <Modal
-        open={modal === 'create' || (modal === 'detail' && selected)}
+        open={modal !== null}
         onClose={() => setModal(null)}
-        title={modal === 'create' ? 'New Event' : 'Event Details'}
+        title={{ create: 'New Event', edit: 'Edit Event' }[modal] ?? 'Event Details'}
       >
         {modal === 'create' && (
           <EventForm initial={createDefaults} onSave={handleSave} onClose={() => setModal(null)} />
+        )}
+        {modal === 'edit' && selected && (
+          <EventForm initial={selected.extendedProps} onSave={handleSave} onClose={() => setModal(null)} />
         )}
         {modal === 'detail' && selected && (
           <div className="space-y-4">
@@ -249,7 +250,7 @@ export default function CalendarPage() {
               {selected.end && <p className="text-muted">End: <span className="text-[var(--text)]">{new Date(selected.end).toLocaleString()}</span></p>}
             </div>
             <div className="flex gap-2 pt-2">
-              <Button variant="ghost" onClick={() => { setModal('create') }} className="flex-1 justify-center">Edit</Button>
+              <Button variant="ghost" onClick={() => setModal('edit')} className="flex-1 justify-center">Edit</Button>
               <Button variant="danger" onClick={handleDelete} className="flex-1 justify-center">
                 <Trash2 size={14} /> Delete
               </Button>

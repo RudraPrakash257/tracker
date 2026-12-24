@@ -1,18 +1,24 @@
 import os
+import sqlite3
 from flask import Flask, jsonify
 from flask_cors import CORS
 from flask_login import LoginManager
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 
-from config import Config
+from werkzeug.exceptions import HTTPException
+
+from config import DEV_SECRET, Config
 from database import init_db, close_db, get_db
 from models import User
 
 
-def create_app():
+def create_app(settings=None):
     app = Flask(__name__)
     app.config.from_object(Config)
+    app.config.update(settings or {})
+    if app.config["SESSION_COOKIE_SECURE"] and app.config["SECRET_KEY"] == DEV_SECRET:
+        raise RuntimeError("Set SECRET_KEY before running in production")
 
     # ── CORS ────────────────────────────────────────────────────────────────
     CORS(
@@ -27,7 +33,6 @@ def create_app():
     limiter = Limiter(
         get_remote_address,
         app=app,
-        default_limits=["200 per day", "60 per hour"],
         storage_uri="memory://",
     )
 
@@ -69,7 +74,17 @@ def create_app():
     app.register_blueprint(csv_bp)
 
     # Rate-limit auth endpoints more aggressively
-    limiter.limit("10 per minute")(auth_bp)
+    for name in ("auth.login", "auth.register"):
+        app.view_functions[name] = limiter.limit("10 per minute")(app.view_functions[name])
+
+    # ── Errors as JSON, so the website can show them ─────────────────────────
+    @app.errorhandler(HTTPException)
+    def http_error(error):
+        return jsonify({"error": error.description}), error.code
+
+    @app.errorhandler(sqlite3.IntegrityError)
+    def invalid_value(_error):
+        return jsonify({"error": "A value is missing or not allowed"}), 400
 
     # ── Health check ─────────────────────────────────────────────────────────
     @app.route("/api/health")
@@ -86,7 +101,7 @@ def create_app():
 if __name__ == "__main__":
     app = create_app()
     app.run(
-        host="0.0.0.0",
+        host=os.environ.get("HOST", "127.0.0.1"),
         port=int(os.environ.get("PORT", 5000)),
-        debug=os.environ.get("FLASK_DEBUG", "1") == "1",
+        debug=os.environ.get("FLASK_DEBUG", "0") == "1",
     )

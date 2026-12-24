@@ -1,6 +1,7 @@
 from flask import Blueprint, request, jsonify
 from flask_login import login_required, current_user
 from database import get_db
+from routes.habits import current_streak
 from datetime import date, timedelta
 
 analytics_bp = Blueprint("analytics", __name__, url_prefix="/api/analytics")
@@ -41,7 +42,7 @@ def heatmap():
     rows = db.execute(
         """SELECT DATE(completed_at) as day, COUNT(*) as count
            FROM tasks WHERE user_id=? AND status='completed'
-           AND completed_at >= DATE('now', '-365 days')
+           AND completed_at >= DATE('now', 'localtime', '-365 days')
            GROUP BY day""",
         (current_user.id,),
     ).fetchall()
@@ -65,15 +66,15 @@ def summary():
 
     # Overall completion rate (last 30 days)
     total_30 = db.execute(
-        "SELECT COUNT(*) FROM tasks WHERE user_id=? AND created_at >= DATE('now','-30 days')",
+        "SELECT COUNT(*) FROM tasks WHERE user_id=? AND created_at >= DATE('now', 'localtime', '-30 days')",
         (current_user.id,),
     ).fetchone()[0]
     done_30 = db.execute(
-        "SELECT COUNT(*) FROM tasks WHERE user_id=? AND status='completed' AND completed_at >= DATE('now','-30 days')",
+        "SELECT COUNT(*) FROM tasks WHERE user_id=? AND status='completed' AND created_at >= DATE('now', 'localtime', '-30 days')",
         (current_user.id,),
     ).fetchone()[0]
 
-    # Upcoming events (next 7 days)
+    # The next five events
     upcoming = db.execute(
         "SELECT title, start_time FROM events WHERE user_id=? AND start_time >= ? ORDER BY start_time ASC LIMIT 5",
         (current_user.id, today),
@@ -85,22 +86,11 @@ def summary():
     ).fetchone()[0]
 
     # Habit streaks
-    habits = db.execute("SELECT id FROM habits WHERE user_id=?", (current_user.id,)).fetchall()
+    habits = db.execute("SELECT id, frequency FROM habits WHERE user_id=?", (current_user.id,)).fetchall()
     total_streak = 0
     for h in habits:
-        logs = db.execute(
-            "SELECT logged_at FROM habit_logs WHERE habit_id=? ORDER BY logged_at DESC LIMIT 365",
-            (h["id"],),
-        ).fetchall()
-        # simple streak count
-        from datetime import date as d, timedelta as td
-        log_set = {l["logged_at"] for l in logs}
-        streak = 0
-        cur = d.today()
-        while str(cur) in log_set:
-            streak += 1
-            cur -= td(days=1)
-        total_streak += streak
+        logs = db.execute("SELECT logged_at FROM habit_logs WHERE habit_id=?", (h["id"],)).fetchall()
+        total_streak += current_streak([log["logged_at"] for log in logs], h["frequency"])
 
     return jsonify({
         "today": {"total": total_today, "completed": done_today},

@@ -1,6 +1,7 @@
 from flask import Blueprint, request, jsonify
 from flask_login import login_required, current_user
 from database import get_db
+from request_data import json_body
 from datetime import datetime
 import json
 
@@ -43,12 +44,14 @@ def list_events():
 @events_bp.route("", methods=["POST"])
 @login_required
 def create_event():
-    data = request.get_json(silent=True) or {}
-    title = (data.get("title") or "").strip()
+    data = json_body()
+    title = str(data.get("title") or "").strip()
     start_time = data.get("start_time")
     end_time = data.get("end_time")
     if not title or not start_time or not end_time:
         return jsonify({"error": "title, start_time, and end_time are required"}), 400
+    if str(end_time) < str(start_time):
+        return jsonify({"error": "The event must end after it starts"}), 400
 
     recurrence = data.get("recurrence")
     recurrence_json = json.dumps(recurrence) if recurrence else None
@@ -65,7 +68,7 @@ def create_event():
             end_time,
             1 if data.get("all_day") else 0,
             recurrence_json,
-            data.get("color", "#6366f1"),
+            data.get("color") or "#6366f1",
         ),
     )
     db.commit()
@@ -95,7 +98,11 @@ def update_event(event_id):
     if not row:
         return jsonify({"error": "Event not found"}), 404
 
-    data = request.get_json(silent=True) or {}
+    data = json_body()
+    start_time = data.get("start_time") or row["start_time"]
+    end_time = data.get("end_time") or row["end_time"]
+    if str(end_time) < str(start_time):
+        return jsonify({"error": "The event must end after it starts"}), 400
     recurrence = data.get("recurrence", json.loads(row["recurrence"]) if row["recurrence"] else None)
     recurrence_json = json.dumps(recurrence) if recurrence else None
 
@@ -105,11 +112,11 @@ def update_event(event_id):
         (
             data.get("title", row["title"]),
             data.get("description", row["description"]),
-            data.get("start_time", row["start_time"]),
-            data.get("end_time", row["end_time"]),
+            start_time,
+            end_time,
             1 if data.get("all_day", bool(row["all_day"])) else 0,
             recurrence_json,
-            data.get("color", row["color"]),
+            data.get("color") or row["color"],
             event_id,
             current_user.id,
         ),

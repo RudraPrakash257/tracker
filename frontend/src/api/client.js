@@ -13,6 +13,10 @@ api.interceptors.response.use(
     if (err.response?.status === 401 && !window.location.pathname.includes('/login')) {
       window.location.href = '/login'
     }
+    // The sign-in and CSV pages show their own messages; everywhere else a failed save must not look saved.
+    else if (err.config?.method !== 'get' && !/^\/(auth|csv)/.test(err.config?.url ?? '')) {
+      window.alert(err.response?.data?.error ?? 'Could not save. Check your connection and try again.')
+    }
     return Promise.reject(err)
   }
 )

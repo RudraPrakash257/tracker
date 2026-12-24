@@ -1,6 +1,7 @@
 from flask import Blueprint, request, jsonify
 from flask_login import login_required, current_user
 from database import get_db
+from request_data import json_body, number
 from datetime import datetime
 import json
 
@@ -48,21 +49,21 @@ def list_goals():
 @goals_bp.route("", methods=["POST"])
 @login_required
 def create_goal():
-    data = request.get_json(silent=True) or {}
-    title = (data.get("title") or "").strip()
-    target = data.get("target_value")
+    data = json_body()
+    title = str(data.get("title") or "").strip()
     if not title:
         return jsonify({"error": "title is required"}), 400
-    if target is None or float(target) <= 0:
+    target = number(data.get("target_value"), "target_value")
+    if target <= 0:
         return jsonify({"error": "target_value must be a positive number"}), 400
 
-    now = datetime.utcnow().isoformat()
+    now = datetime.now().isoformat()
     db = get_db()
     cur = db.execute(
         """INSERT INTO goals (user_id, title, description, target_value, current_value, unit, deadline, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (current_user.id, title, data.get("description"), float(target),
-         float(data.get("current_value", 0)), data.get("unit"), data.get("deadline"), now, now),
+        (current_user.id, title, data.get("description"), target,
+         number(data.get("current_value") or 0, "current_value"), data.get("unit"), data.get("deadline"), now, now),
     )
     db.commit()
     row = db.execute("SELECT * FROM goals WHERE id = ?", (cur.lastrowid,)).fetchone()
@@ -79,11 +80,13 @@ def update_goal(goal_id):
     if not row:
         return jsonify({"error": "Goal not found"}), 404
 
-    data = request.get_json(silent=True) or {}
-    now = datetime.utcnow().isoformat()
-    new_current = float(data.get("current_value", row["current_value"]))
-    new_target = float(data.get("target_value", row["target_value"]))
-    new_status = data.get("status", row["status"])
+    data = json_body()
+    now = datetime.now().isoformat()
+    new_current = number(data.get("current_value", row["current_value"]), "current_value")
+    new_target = number(data.get("target_value", row["target_value"]), "target_value")
+    if new_target <= 0:
+        return jsonify({"error": "target_value must be a positive number"}), 400
+    new_status = data.get("status") or row["status"]
     if new_current >= new_target and new_status == "active":
         new_status = "completed"
 
@@ -123,8 +126,8 @@ def add_milestone(goal_id):
     ).fetchone()
     if not goal:
         return jsonify({"error": "Goal not found"}), 404
-    data = request.get_json(silent=True) or {}
-    title = (data.get("title") or "").strip()
+    data = json_body()
+    title = str(data.get("title") or "").strip()
     if not title:
         return jsonify({"error": "title is required"}), 400
     cur = db.execute(

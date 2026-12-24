@@ -6,7 +6,8 @@ import App from './App'
 import './index.css'
 
 // Register service worker for PWA
-if ('serviceWorker' in navigator) {
+// Built site only: in development it would also take over other projects on the same port.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => {})
   })

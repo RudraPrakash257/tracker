@@ -1,6 +1,7 @@
 from flask import Blueprint, request, jsonify
 from flask_login import login_required, current_user
 from database import get_db
+from request_data import json_body
 from datetime import datetime, date, timedelta
 import json
 
@@ -19,23 +20,22 @@ def _habit_to_dict(row):
     }
 
 
-def _streak(logs: list[str]) -> int:
-    """Calculate current consecutive streak from list of 'YYYY-MM-DD' log dates."""
-    if not logs:
-        return 0
-    log_set = set(logs)
-    today = date.today()
+def current_streak(logs, frequency):
+    """Count the days (or weeks, for a weekly habit) in a row, up to today or the one before."""
+    weekly = frequency == "weekly"
+    step = timedelta(days=7 if weekly else 1)
+
+    def period(day):
+        return day - timedelta(days=day.weekday()) if weekly else day
+
+    done = {period(date.fromisoformat(log)) for log in logs}
+    current = period(date.today())
+    if current not in done:  # not logged yet, but the streak is still alive
+        current -= step
     streak = 0
-    cur = today
-    while str(cur) in log_set:
+    while current in done:
         streak += 1
-        cur -= timedelta(days=1)
-    # If today isn't logged yet check if yesterday was (streak still alive)
-    if streak == 0 and str(today - timedelta(days=1)) in log_set:
-        cur = today - timedelta(days=1)
-        while str(cur) in log_set:
-            streak += 1
-            cur -= timedelta(days=1)
+        current -= step
     return streak
 
 
@@ -50,12 +50,12 @@ def list_habits():
     today = str(date.today())
     for row in rows:
         logs = db.execute(
-            "SELECT logged_at FROM habit_logs WHERE habit_id = ? ORDER BY logged_at DESC LIMIT 365",
+            "SELECT logged_at FROM habit_logs WHERE habit_id = ? ORDER BY logged_at DESC",
             (row["id"],),
         ).fetchall()
         log_dates = [l["logged_at"] for l in logs]
         d = _habit_to_dict(row)
-        d["streak"] = _streak(log_dates)
+        d["streak"] = current_streak(log_dates, row["frequency"])
         d["completed_today"] = today in log_dates
         d["recent_logs"] = log_dates[:30]
         result.append(d)
@@ -65,8 +65,8 @@ def list_habits():
 @habits_bp.route("", methods=["POST"])
 @login_required
 def create_habit():
-    data = request.get_json(silent=True) or {}
-    title = (data.get("title") or "").strip()
+    data = json_body()
+    title = str(data.get("title") or "").strip()
     if not title:
         return jsonify({"error": "title is required"}), 400
     target_days = data.get("target_days", [])
@@ -75,9 +75,9 @@ def create_habit():
         """INSERT INTO habits (user_id, title, description, frequency, target_days, color)
            VALUES (?, ?, ?, ?, ?, ?)""",
         (current_user.id, title, data.get("description"),
-         data.get("frequency", "daily"),
+         data.get("frequency") or "daily",
          json.dumps(target_days) if target_days else None,
-         data.get("color", "#6366f1")),
+         data.get("color") or "#6366f1"),
     )
     db.commit()
     row = db.execute("SELECT * FROM habits WHERE id = ?", (cur.lastrowid,)).fetchone()
@@ -97,13 +97,13 @@ def update_habit(habit_id):
     ).fetchone()
     if not row:
         return jsonify({"error": "Habit not found"}), 404
-    data = request.get_json(silent=True) or {}
+    data = json_body()
     target_days = data.get("target_days", json.loads(row["target_days"]) if row["target_days"] else [])
     db.execute(
         "UPDATE habits SET title=?, description=?, frequency=?, target_days=?, color=? WHERE id=? AND user_id=?",
         (data.get("title", row["title"]), data.get("description", row["description"]),
-         data.get("frequency", row["frequency"]), json.dumps(target_days) if target_days else None,
-         data.get("color", row["color"]), habit_id, current_user.id),
+         data.get("frequency") or row["frequency"], json.dumps(target_days) if target_days else None,
+         data.get("color") or row["color"], habit_id, current_user.id),
     )
     db.commit()
     updated = db.execute("SELECT * FROM habits WHERE id = ?", (habit_id,)).fetchone()
@@ -133,10 +133,10 @@ def log_habit(habit_id):
     ).fetchone()
     if not habit:
         return jsonify({"error": "Habit not found"}), 404
-    data = request.get_json(silent=True) or {}
-    logged_at = data.get("date", str(date.today()))
+    data = json_body()
+    logged_at = str(data.get("date") or date.today())
     try:
-        datetime.strptime(logged_at, "%Y-%m-%d")
+        logged_at = datetime.strptime(logged_at, "%Y-%m-%d").date().isoformat()
     except ValueError:
         return jsonify({"error": "date must be YYYY-MM-DD"}), 400
     try:

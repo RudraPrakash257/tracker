@@ -5,8 +5,6 @@
 @tailwind utilities;
 
 @layer base {
-  * { @apply border-border; }
-
   :root {
     --bg: #0f0f13;
     --surface: #16161d;
